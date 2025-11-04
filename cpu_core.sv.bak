@@ -1,0 +1,75 @@
+// cpu_core.sv  —  RV32I monociclo (IF/ID/EX/MEM/WB)
+module cpu_core(
+  input  wire        clk,
+  input  wire        rst_n,
+  output logic [31:0] pc,
+  output logic [31:0] instr_pc
+);
+
+  // ===================== FETCH =====================
+  logic [31:0] pc_next;
+  pc u_pc(.clk(clk), .rst_n(rst_n), .next(pc_next), .pc(pc));
+
+  instr_mem #(.DEPTH(256)) u_imem (.addr(pc[9:2]), .data(instr_pc));
+
+  // ===================== DECODE ====================
+  wire [4:0] rs1 = instr_pc[19:15];
+  wire [4:0] rs2 = instr_pc[24:20];
+  wire [4:0] rd  = instr_pc[11:7];
+
+  logic        alu_src, mem_to_reg, reg_write, mem_read, mem_write, branch;
+  logic [1:0]  alu_op;
+
+  control u_ctrl(
+    .opcode    (instr_pc[6:0]),
+    .mem_to_reg(mem_to_reg),
+    .mem_read  (mem_read),
+    .mem_write (mem_write),
+    .branch    (branch),
+    .alu_src   (alu_src),
+    .reg_write (reg_write),
+    .alu_op    (alu_op)
+  );
+
+  logic [31:0] rd1, rd2, imm;
+  regfile u_regs(
+    .clk(clk), .we(reg_write),
+    .rs1(rs1), .rs2(rs2), .rd(rd),
+    .wdata(wb_data),
+    .rdata1(rd1), .rdata2(rd2)
+  );
+  imm_gen u_imm(.instr(instr_pc), .imm(imm));
+
+  // ===================== EXECUTE ===================
+  logic [3:0]  alu_sel;
+  logic [31:0] alu_b, alu_y;
+  logic        zero;
+
+  alu_ctrl u_aluctrl(.alu_op(alu_op), .funct7(instr_pc[31:25]),
+                     .funct3(instr_pc[14:12]), .alu_sel(alu_sel));
+  assign alu_b = (alu_src) ? imm : rd2;
+
+  alu u_alu(.a(rd1), .b(alu_b), .sel(alu_sel), .y(alu_y), .zero(zero));
+
+  wire take_branch;
+  branch_unit u_br(.opcode(instr_pc[6:0]), .funct3(instr_pc[14:12]),
+                   .zero(zero), .take(take_branch));
+
+  // ===================== MEMORY ====================
+  logic [31:0] dmem_rdata;
+  data_mem #(.DEPTH(256)) u_dmem(
+    .clk  (clk),
+    .addr (alu_y[9:2]),
+    .we   (mem_write),
+    .re   (mem_read),
+    .wdata(rd2),
+    .rdata(dmem_rdata)
+  );
+
+  // ===================== WRITE BACK ================
+  wire [31:0] wb_data = mem_to_reg ? dmem_rdata : alu_y;
+
+  // ===================== NEXT PC ===================
+  assign pc_next = (branch && take_branch) ? (pc + imm) : (pc + 32'd4);
+
+endmodule

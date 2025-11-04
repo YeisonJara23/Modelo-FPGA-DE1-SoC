@@ -1,0 +1,42 @@
+// sevenseg parametrizable.
+// ACTIVE_LOW=1 -> '0' enciende el segmento (DE1-SoC)
+// ORDER_GFEDCBA=1 -> la salida se entrega como g f e d c b a (DE1-SoC)
+// Si ORDER_GFEDCBA=0, la salida es a b c d e f g.
+module sevenseg #(
+  parameter bit ACTIVE_LOW    = 1'b1,
+  parameter bit ORDER_GFEDCBA = 1'b1
+)(
+  input  wire [3:0] val,
+  output wire [6:0] seg
+);
+  // máscara “abcdefg”, 1 = segmento encendido (lógica interna)
+  reg [6:0] abcdefg;
+  always @* begin
+    unique case (val)
+      4'h0: abcdefg = 7'b1111110;
+      4'h1: abcdefg = 7'b0110000;
+      4'h2: abcdefg = 7'b1101101;
+      4'h3: abcdefg = 7'b1111001;
+      4'h4: abcdefg = 7'b0110011;
+      4'h5: abcdefg = 7'b1011011;
+      4'h6: abcdefg = 7'b1011111;
+      4'h7: abcdefg = 7'b1110000;
+      4'h8: abcdefg = 7'b1111111;
+      4'h9: abcdefg = 7'b1111011;
+      4'hA: abcdefg = 7'b1110111;
+      4'hB: abcdefg = 7'b0011111; // b
+      4'hC: abcdefg = 7'b1001110;
+      4'hD: abcdefg = 7'b0111101; // d
+      4'hE: abcdefg = 7'b1001111;
+      4'hF: abcdefg = 7'b1000111;
+      default: abcdefg = 7'b0000000; // apagado
+    endcase
+  end
+
+  wire [6:0] phys =
+      ORDER_GFEDCBA ? // convertir a g f e d c b a
+        {abcdefg[6], abcdefg[5], abcdefg[4], abcdefg[3], abcdefg[2], abcdefg[1], abcdefg[0]} :
+        abcdefg;      // a b c d e f g
+
+  assign seg = ACTIVE_LOW ? ~phys : phys;
+endmodule
